@@ -4,6 +4,9 @@ from tempfile import TemporaryDirectory
 import cv2
 
 
+PERSON_MIN_CONFIDENCE = 0.70
+
+
 class YoloFilter:
     def __init__(self, classes):
         from ultralytics import YOLO
@@ -35,8 +38,13 @@ class YoloFilter:
                             raise OSError("Could not create annotated video")
                     result = self.model(frame, classes=list(self.classes), verbose=False)[0]
                     boxes = result.boxes
-                    for class_id, coords in zip(boxes.cls.int().tolist(), boxes.xyxy.round().int().tolist()):
-                        labels.add(self.classes[class_id])
+                    for class_id, confidence, coords in zip(
+                        boxes.cls.int().tolist(), boxes.conf.tolist(), boxes.xyxy.round().int().tolist()
+                    ):
+                        label = self.classes[class_id]
+                        if label == "person" and confidence < PERSON_MIN_CONFIDENCE:
+                            continue
+                        labels.add(label)
                         x1, y1, x2, y2 = coords
                         cv2.rectangle(frame, (x1, y1), (x2, y2), (0, 0, 255), 2)
                     writer.write(frame)

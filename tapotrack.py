@@ -3,6 +3,7 @@
 from concurrent.futures import ThreadPoolExecutor
 import argparse
 from datetime import datetime
+import time
 import collections
 import cv2    # pip install opencv-python
 
@@ -49,13 +50,7 @@ length_recording = 80 # frames
 length_prev_recording_buffer = 20 # frames
 
 url_lowres = f"rtsp://{args.user}:{args.password}@{args.ip}:{port}/stream2" # stream1 -> higher resolution
-print(url_lowres)
-
-cap = cv2.VideoCapture(url_lowres)
-
-if not cap.isOpened():
-    print("Failed to open RTSP stream")
-    exit()
+cap = None
 
 prev_frame = None
 is_recording = False
@@ -65,10 +60,27 @@ video_writer = None
 frame_ring_buffer = collections.deque(maxlen=length_prev_recording_buffer)
 
 while True:
+    if cap is None:
+        cap = cv2.VideoCapture(url_lowres)
+
     # Read a frame from the RTSP stream and convert to grayscale
-    ret, frame = cap.read()
+    ret, frame = cap.read() if cap.isOpened() else (False, None)
     if not ret:
-        print("Failed to read frame from camera")
+        cap.release()
+        cap = None
+        if video_writer is not None:
+            finish_recording(video_writer, recording_file_name, buffered_frames + k_recording)
+            video_writer = None
+        is_recording = False
+        prev_frame = None
+        frame_ring_buffer.clear()
+        print("Camera stream unavailable. Reconnecting in 2 seconds.", flush=True)
+        for _ in range(20):
+            if cv2.waitKey(1) & 0xFF == ord('q'):
+                break
+            time.sleep(0.1)
+        else:
+            continue
         break
     h, w, c = frame.shape
     frame_gs = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY) if c == 3 else frame
@@ -121,7 +133,8 @@ while True:
 # Release the RTSP stream and close the window
 if video_writer is not None:
     finish_recording(video_writer, recording_file_name, buffered_frames + k_recording)
-cap.release()
+if cap is not None:
+    cap.release()
 cv2.destroyAllWindows()
 if clip_worker:
     clip_worker.shutdown(wait=True)
